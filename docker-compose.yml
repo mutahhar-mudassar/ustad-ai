@@ -1,0 +1,149 @@
+# Ustad AI — the whole stack on one machine (your laptop for the project demo, or a VPS).
+#   cp .env.docker.example .env      # then fill in the secrets
+#   docker compose run --rm chatwoot-prepare     # first time only: creates Chatwoot's database
+#   docker compose up -d
+# App http://localhost:4000 · Chatwoot http://localhost:3000 · n8n http://localhost:5678 · WAHA http://localhost:3001
+# Full walkthrough: automation/SETUP.md
+
+x-chatwoot: &chatwoot
+  image: chatwoot/chatwoot:latest
+  env_file: .env
+  environment:
+    NODE_ENV: production
+    RAILS_ENV: production
+    INSTALLATION_ENV: docker
+    FRONTEND_URL: ${CHATWOOT_PUBLIC_URL:-http://localhost:3000}
+    POSTGRES_HOST: postgres
+    POSTGRES_USERNAME: postgres
+    POSTGRES_DATABASE: chatwoot
+    REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+    ENABLE_ACCOUNT_SIGNUP: "false"
+    RAILS_LOG_TO_STDOUT: "true"
+  volumes:
+    - chatwoot_storage:/app/storage
+  depends_on: [postgres, redis]
+
+services:
+  # ---------------- the Ustad AI app (API + frontend) ----------------
+  app:
+    build: { context: ., dockerfile: backend/Dockerfile }
+    restart: unless-stopped
+    ports: ["4000:4000"]
+    environment:
+      APP_URL: ${APP_URL:-http://localhost:4000}
+      CLIENT_ORIGIN: ${APP_URL:-http://localhost:4000}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      ADMIN_KEY: ${ADMIN_KEY:?set ADMIN_KEY in .env}
+      MONGODB_URI: mongodb://mongo:27017
+      MONGODB_DB: ustad
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      BREVO_API_KEY: ${BREVO_API_KEY:-}
+      BREVO_SENDER_EMAIL: ${BREVO_SENDER_EMAIL:-}
+      SUPPORT_EMAIL: ${SUPPORT_EMAIL:-}
+      CLOUDINARY_URL: ${CLOUDINARY_URL:-}
+      # automation
+      N8N_WEBHOOK_URL: http://n8n:5678/webhook/ustad-events
+      N8N_SECRET: ${N8N_SECRET:?set N8N_SECRET in .env}
+      BOT_KEY: ${BOT_KEY:?set BOT_KEY in .env}
+      WHATSAPP_NUMBER: ${WHATSAPP_NUMBER:-}
+      # Chatwoot widget: the browser loads it, so this is the PUBLIC Chatwoot address
+      CHATWOOT_BASE_URL: ${CHATWOOT_PUBLIC_URL:-http://localhost:3000}
+      CHATWOOT_WEBSITE_TOKEN: ${CHATWOOT_WEBSITE_TOKEN:-}
+      CHATWOOT_HMAC_TOKEN: ${CHATWOOT_HMAC_TOKEN:-}
+    depends_on: [mongo]
+
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    volumes: [mongo_data:/data/db]
+
+  # ---------------- n8n: automation ----------------
+  n8n-import: # one-off: loads automation/n8n/*.json and publishes the four workflows, then exits
+    image: n8nio/n8n:latest
+    volumes: [n8n_data:/home/node/.n8n, ./automation/n8n:/workflows:ro]
+    environment: { N8N_ENCRYPTION_KEY: "${N8N_ENCRYPTION_KEY:?set N8N_ENCRYPTION_KEY in .env}" }
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["n8n import:workflow --separate --input=/workflows && for id in 1UstadAIxxxxxxxx 2UstadAIxxxxxxxx 3UstadAIxxxxxxxx 4UstadAIxxxxxxxx; do n8n publish:workflow --id=$$id; done"]
+    restart: "no"
+
+  n8n:
+    image: n8nio/n8n:latest
+    restart: unless-stopped
+    ports: ["5678:5678"]
+    volumes: [n8n_data:/home/node/.n8n]
+    environment:
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY}
+      GENERIC_TIMEZONE: Asia/Karachi
+      TZ: Asia/Karachi
+      WEBHOOK_URL: ${N8N_PUBLIC_URL:-http://localhost:5678/}
+      N8N_SECURE_COOKIE: ${N8N_SECURE_COOKIE:-false}
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"   # the workflows read the settings below with $env
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      USTAD_N8N_SECRET: ${N8N_SECRET}
+      USTAD_API_URL: http://app:4000
+      USTAD_ADMIN_KEY: ${ADMIN_KEY}
+      USTAD_BOT_KEY: ${BOT_KEY}
+      WAHA_URL: http://waha:3000
+      WAHA_API_KEY: ${WAHA_API_KEY:?set WAHA_API_KEY in .env}
+      WAHA_SESSION: default
+      CHATWOOT_URL: http://chatwoot:3000
+      CHATWOOT_INBOX_IDENTIFIER: ${CHATWOOT_SIGNUP_INBOX_IDENTIFIER:-}
+    depends_on:
+      n8n-import: { condition: service_completed_successfully }
+
+  # ---------------- WAHA: WhatsApp HTTP API ----------------
+  waha:
+    image: devlikeapro/waha:latest
+    restart: unless-stopped
+    ports: ["3001:3000"]
+    volumes: [waha_sessions:/app/.sessions, waha_media:/app/.media]
+    environment:
+      WHATSAPP_DEFAULT_ENGINE: GOWS
+      WAHA_API_KEY: ${WAHA_API_KEY}
+      WAHA_API_KEY_PLAIN: ${WAHA_API_KEY}
+      WAHA_DASHBOARD_USERNAME: admin
+      WAHA_DASHBOARD_PASSWORD: ${WAHA_DASHBOARD_PASSWORD:?set WAHA_DASHBOARD_PASSWORD in .env}
+      WAHA_BASE_URL: http://waha:3000
+      WAHA_PUBLIC_URL: ${WAHA_PUBLIC_URL:-http://localhost:3001}
+      # Incoming WhatsApp messages go to the n8n bot workflow
+      WHATSAPP_HOOK_URL: http://n8n:5678/webhook/waha
+      WHATSAPP_HOOK_EVENTS: message
+      # WAHA's built-in Chatwoot app mirrors every WhatsApp chat into a Chatwoot inbox for your team
+      WAHA_APPS_ENABLED: "True"
+      WAHA_APPS_ON: chatwoot
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+    depends_on: [redis]
+
+  # ---------------- Chatwoot: live chat + support inbox ----------------
+  chatwoot-prepare: # first time only: docker compose run --rm chatwoot-prepare
+    <<: *chatwoot
+    command: ["bundle", "exec", "rails", "db:chatwoot_prepare"]
+    restart: "no"
+    profiles: ["setup"]
+
+  chatwoot:
+    <<: *chatwoot
+    restart: unless-stopped
+    ports: ["3000:3000"]
+    entrypoint: docker/entrypoints/rails.sh
+    command: ["bundle", "exec", "rails", "s", "-p", "3000", "-b", "0.0.0.0"]
+
+  chatwoot-sidekiq:
+    <<: *chatwoot
+    restart: unless-stopped
+    command: ["bundle", "exec", "sidekiq", "-C", "config/sidekiq.yml"]
+
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    volumes: [postgres_data:/var/lib/postgresql/data]
+    environment: { POSTGRES_DB: chatwoot, POSTGRES_USER: postgres, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}" }
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["sh", "-c", "redis-server --requirepass \"$$REDIS_PASSWORD\""]
+    environment: { REDIS_PASSWORD: "${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}" }
+    volumes: [redis_data:/data]
+
+volumes: { mongo_data: {}, n8n_data: {}, waha_sessions: {}, waha_media: {}, chatwoot_storage: {}, postgres_data: {}, redis_data: {} }

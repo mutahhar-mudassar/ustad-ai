@@ -1,0 +1,233 @@
+{
+  "id": "3UstadAIxxxxxxxx",
+  "name": "Ustad AI — WhatsApp bot (Ask Ustad)",
+  "nodes": [
+    {
+      "id": "c9e4db57-9c8a-4be1-b4a3-054dc7462ea8",
+      "name": "About",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        -300
+      ],
+      "parameters": {
+        "content": "## Ustad AI — WhatsApp bot (Ask Ustad)\nSet this webhook's **production URL** as a WAHA webhook for the `message` event.\nEach incoming message goes to the app (`/api/bot/whatsapp`), which answers commands (word, progress, lesson, help, stop) in English, Urdu or Arabic, or asks Gemini. A reply of `null` means stay quiet (groups, own messages).\n\nHuman support: WAHA's Chatwoot app mirrors the same chat into Chatwoot, so the team sees everything.\n\nEnv: `USTAD_API_URL`, `USTAD_BOT_KEY`, `WAHA_URL`, `WAHA_API_KEY`, `WAHA_SESSION`.",
+        "width": 560,
+        "height": 250
+      }
+    },
+    {
+      "id": "1fb8603f-59b0-4f83-a9c1-13712b4066b4",
+      "name": "WhatsApp message (from WAHA)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "4705eaf2-942a-4e55-940c-6fd3dcc70b07",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "waha",
+        "options": {}
+      }
+    },
+    {
+      "id": "634af74c-5197-4ab0-8dc5-f121b955f36f",
+      "name": "Incoming chat message?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c44caaca-a15a-43af-917b-32c11da6454d",
+              "leftValue": "={{ $json.body.event }}",
+              "rightValue": "message",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "48fee797-f205-4c08-b34b-ea9484206e33",
+              "leftValue": "={{ $json.body.payload.fromMe }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "false",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "12fd2b66-c86d-422a-9da4-c119b16d9bd2",
+      "name": "Ask the app",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.USTAD_API_URL }}/api/bot/whatsapp",
+        "options": {
+          "timeout": 90000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-bot-key",
+              "value": "={{ $env.USTAD_BOT_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chatId: $json.body.payload.from, text: $json.body.payload.body || '', fromMe: !!$json.body.payload.fromMe, name: ($json.body.payload._data && $json.body.payload._data.notifyName) || null }) }}"
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "84a338a2-fb10-4748-a579-4fc64ad7c05f",
+      "name": "Has a reply?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "2ac73b52-e157-44ef-9ce4-f26b4c90c999",
+              "leftValue": "={{ $json.reply || '' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "6bb3e5fd-2324-446d-9720-fd1932b44472",
+      "name": "WAHA: reply",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.WAHA_URL }}/api/sendText",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Api-Key",
+              "value": "={{ $env.WAHA_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ session: $env.WAHA_SESSION || 'default', chatId: $('WhatsApp message (from WAHA)').item.json.body.payload.from, text: $json.reply }) }}"
+      },
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "WhatsApp message (from WAHA)": {
+      "main": [
+        [
+          {
+            "node": "Incoming chat message?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Incoming chat message?": {
+      "main": [
+        [
+          {
+            "node": "Ask the app",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask the app": {
+      "main": [
+        [
+          {
+            "node": "Has a reply?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has a reply?": {
+      "main": [
+        [
+          {
+            "node": "WAHA: reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Karachi",
+    "saveManualExecutions": true
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}

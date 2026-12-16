@@ -1,0 +1,140 @@
+# Ustad AI — the always-on helpers on ONE free Oracle Cloud ARM VM (Ampere A1, Always Free):
+#   n8n (automation) · WAHA (WhatsApp) · Chatwoot (live chat + support inbox) · Caddy (free HTTPS)
+# The app itself stays on the free stack: frontend on Vercel, API on Render, database on MongoDB Atlas.
+# Optional: `--profile api` also runs the API here (then it never sleeps).
+#
+# Don't start this by hand the first time — run ./setup.sh (it writes .env and the Caddyfile, then starts everything).
+# Afterwards:  sudo docker compose ps · sudo docker compose logs -f n8n · sudo docker compose pull && sudo docker compose up -d
+
+x-chatwoot: &chatwoot
+  # Official Chatwoot images are published for ARM64 too. If a pull ever says "no matching manifest for linux/arm64",
+  # set CHATWOOT_IMAGE in .env to a multi-arch build (see README.md in this folder).
+  image: ${CHATWOOT_IMAGE:-chatwoot/chatwoot:latest}
+  env_file: .env
+  environment:
+    NODE_ENV: production
+    RAILS_ENV: production
+    INSTALLATION_ENV: docker
+    FRONTEND_URL: https://${CHAT_HOST:?run ./setup.sh first}
+    POSTGRES_HOST: postgres
+    POSTGRES_USERNAME: postgres
+    POSTGRES_DATABASE: chatwoot
+    REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+    ENABLE_ACCOUNT_SIGNUP: "false"
+    RAILS_LOG_TO_STDOUT: "true"
+  volumes: [chatwoot_storage:/app/storage]
+  depends_on: [postgres, redis]
+
+services:
+  caddy: # HTTPS for every hostname below, certificates renewed automatically
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes: [./Caddyfile:/etc/caddy/Caddyfile:ro, caddy_data:/data, caddy_config:/config]
+
+  # ---------------- n8n ----------------
+  n8n-import: # one-off: loads automation/n8n/*.json and publishes the four workflows, then exits
+    image: n8nio/n8n:latest
+    volumes: [n8n_data:/home/node/.n8n, ../../automation/n8n:/workflows:ro]
+    environment: { N8N_ENCRYPTION_KEY: "${N8N_ENCRYPTION_KEY:?run ./setup.sh first}" }
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["n8n import:workflow --separate --input=/workflows && for id in 1UstadAIxxxxxxxx 2UstadAIxxxxxxxx 3UstadAIxxxxxxxx 4UstadAIxxxxxxxx; do n8n publish:workflow --id=$$id; done"]
+    restart: "no"
+
+  n8n:
+    image: n8nio/n8n:latest
+    restart: unless-stopped
+    volumes: [n8n_data:/home/node/.n8n]
+    environment:
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY}
+      GENERIC_TIMEZONE: Asia/Karachi
+      TZ: Asia/Karachi
+      N8N_HOST: ${N8N_HOST}
+      N8N_PROTOCOL: https
+      WEBHOOK_URL: https://${N8N_HOST}/
+      N8N_PROXY_HOPS: "1"
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"   # the workflows read the settings below with $env
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+      EXECUTIONS_DATA_PRUNE: "true"
+      EXECUTIONS_DATA_MAX_AGE: "336"          # keep two weeks of run history
+      USTAD_N8N_SECRET: ${N8N_SECRET}
+      USTAD_API_URL: ${USTAD_API_URL:?set USTAD_API_URL in .env (your Render URL)}
+      USTAD_ADMIN_KEY: ${ADMIN_KEY}
+      USTAD_BOT_KEY: ${BOT_KEY}
+      WAHA_URL: http://waha:3000
+      WAHA_API_KEY: ${WAHA_API_KEY}
+      WAHA_SESSION: default
+      CHATWOOT_URL: http://chatwoot:3000
+      CHATWOOT_INBOX_IDENTIFIER: ${CHATWOOT_SIGNUP_INBOX_IDENTIFIER:-}
+    depends_on:
+      n8n-import: { condition: service_completed_successfully }
+
+  # ---------------- WAHA: WhatsApp HTTP API (ARM64 image, GOWS engine — light on memory) ----------------
+  waha:
+    image: ${WAHA_IMAGE:-devlikeapro/waha:gows-arm}
+    restart: unless-stopped
+    volumes: [waha_sessions:/app/.sessions, waha_media:/app/.media]
+    environment:
+      WHATSAPP_DEFAULT_ENGINE: GOWS
+      WAHA_API_KEY: ${WAHA_API_KEY}
+      WAHA_API_KEY_PLAIN: ${WAHA_API_KEY}
+      WAHA_DASHBOARD_USERNAME: admin
+      WAHA_DASHBOARD_PASSWORD: ${WAHA_DASHBOARD_PASSWORD}
+      WHATSAPP_SWAGGER_USERNAME: admin
+      WHATSAPP_SWAGGER_PASSWORD: ${WAHA_DASHBOARD_PASSWORD}
+      WAHA_BASE_URL: http://waha:3000
+      WAHA_PUBLIC_URL: https://${WAHA_HOST}
+      WHATSAPP_HOOK_URL: http://n8n:5678/webhook/waha   # incoming WhatsApp messages → the bot workflow
+      WHATSAPP_HOOK_EVENTS: message
+      WAHA_APPS_ENABLED: "True"                        # WAHA's Chatwoot app mirrors WhatsApp chats into Chatwoot
+      WAHA_APPS_ON: chatwoot
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+    depends_on: [redis]
+
+  # ---------------- Chatwoot ----------------
+  chatwoot-prepare: # first time only (setup.sh runs it): creates Chatwoot's database
+    <<: *chatwoot
+    command: ["bundle", "exec", "rails", "db:chatwoot_prepare"]
+    restart: "no"
+    profiles: ["setup"]
+
+  chatwoot:
+    <<: *chatwoot
+    restart: unless-stopped
+    entrypoint: docker/entrypoints/rails.sh
+    command: ["bundle", "exec", "rails", "s", "-p", "3000", "-b", "0.0.0.0"]
+
+  chatwoot-sidekiq:
+    <<: *chatwoot
+    restart: unless-stopped
+    command: ["bundle", "exec", "sidekiq", "-C", "config/sidekiq.yml"]
+
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    volumes: [postgres_data:/var/lib/postgresql/data]
+    environment: { POSTGRES_DB: chatwoot, POSTGRES_USER: postgres, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?run ./setup.sh first}" }
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["sh", "-c", "redis-server --requirepass \"$$REDIS_PASSWORD\" --appendonly yes"]
+    environment: { REDIS_PASSWORD: "${REDIS_PASSWORD:?run ./setup.sh first}" }
+    volumes: [redis_data:/data]
+
+  # ---------------- optional: the API on this VM instead of Render (sudo docker compose --profile api up -d) ----------------
+  app:
+    profiles: ["api"]
+    build: { context: ../.., dockerfile: backend/Dockerfile }
+    restart: unless-stopped
+    env_file:
+      - { path: .env.api, required: false }   # MONGODB_URI, JWT_SECRET, GEMINI_API_KEY, … (see README.md)
+    environment:
+      N8N_WEBHOOK_URL: http://n8n:5678/webhook/ustad-events
+      N8N_SECRET: ${N8N_SECRET}
+      ADMIN_KEY: ${ADMIN_KEY}
+      BOT_KEY: ${BOT_KEY}
+      SERVE_FRONTEND: "0"
+
+volumes: { caddy_data: {}, caddy_config: {}, n8n_data: {}, waha_sessions: {}, waha_media: {}, chatwoot_storage: {}, postgres_data: {}, redis_data: {} }

@@ -1,0 +1,58 @@
+# Render Blueprint — New → Blueprint → pick this repo. Render reads this file and creates the API service.
+# (Chatwoot, n8n and WAHA need Docker + always-on hosting: see deploy/oracle/README.md for a free Oracle Cloud VM.)
+services:
+  - type: web
+    name: ustad-api
+    runtime: node
+    rootDir: backend
+    plan: free
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: JWT_SECRET
+        generateValue: true
+      - key: ADMIN_KEY
+        generateValue: true
+      - key: N8N_SECRET
+        generateValue: true
+      - key: BOT_KEY
+        generateValue: true
+      - key: MONGODB_URI
+        sync: false
+      - key: MONGODB_DB
+        value: ustad
+      - key: CLIENT_ORIGIN
+        sync: false   # e.g. https://ustad-ai.vercel.app
+      - key: APP_URL
+        sync: false   # same as CLIENT_ORIGIN — used in email and WhatsApp links
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-flash-latest
+      - key: GEMINI_TTS_MODEL
+        value: gemini-3.1-flash-tts-preview
+      - key: GEMINI_VOICE_USTAD
+        value: Charon
+      - key: GEMINI_VOICE_USTADHA
+        value: Kore
+      - key: BREVO_API_KEY
+        sync: false
+      - key: BREVO_SENDER_EMAIL
+        sync: false
+      - key: SUPPORT_EMAIL
+        sync: false   # optional: sign-up help requests are emailed here
+      - key: CLOUDINARY_URL
+        sync: false
+      - key: N8N_WEBHOOK_URL
+        sync: false   # https://<your n8n>/webhook/ustad-events
+      - key: WHATSAPP_NUMBER
+        sync: false   # e.g. 923001234567
+      - key: CHATWOOT_BASE_URL
+        sync: false   # e.g. https://chat.yourdomain.com
+      - key: CHATWOOT_WEBSITE_TOKEN
+        sync: false
+      - key: CHATWOOT_HMAC_TOKEN
+        sync: false

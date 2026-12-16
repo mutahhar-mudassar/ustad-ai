@@ -1,0 +1,187 @@
+{
+  "id": "4UstadAIxxxxxxxx",
+  "name": "Ustad AI — WhatsApp daily quiz",
+  "nodes": [
+    {
+      "id": "313f9af4-5c52-4df5-9849-e6ceef23a3e9",
+      "name": "About",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        -300
+      ],
+      "parameters": {
+        "content": "## Ustad AI — WhatsApp daily quiz\n- Every day 16:00 (Asia/Karachi) each opted-in student gets one multiple-choice question from the topics they've mastered.\n- They reply *1*, *2* or *3*; the bot workflow (3) passes the reply to the app, which grades it and awards XP (keeps the streak alive too).\n- Students can also send *quiz* any time for another question.\n\nThe app writes each question in the student's language; this workflow just sends them, one every 3 s.\n\nEnv: `USTAD_API_URL`, `USTAD_ADMIN_KEY`, `WAHA_URL`, `WAHA_API_KEY`, `WAHA_SESSION`.",
+        "width": 560,
+        "height": 240
+      }
+    },
+    {
+      "id": "2e09dae9-a188-40d8-b760-8bd2bbdcbddc",
+      "name": "Every day 16:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 16 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "90237f57-98c5-41bf-9659-701271253179",
+      "name": "Test: send today's quiz now",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        220
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "87f813e0-6fa1-41bd-95b2-99bb94f6a905",
+      "name": "Get today's quiz",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        110
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.USTAD_API_URL }}/api/admin/whatsapp/quiz",
+        "options": {
+          "timeout": 90000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-admin-key",
+              "value": "={{ $env.USTAD_ADMIN_KEY }}"
+            }
+          ]
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "711e1dad-10ca-491a-aef8-fe1b13be4205",
+      "name": "One item per student",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        480,
+        110
+      ],
+      "parameters": {
+        "fieldToSplitOut": "messages",
+        "options": {}
+      }
+    },
+    {
+      "id": "11679a81-8aec-4a94-a0c7-27f09853db12",
+      "name": "WAHA: send",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        110
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.WAHA_URL }}/api/sendText",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 3000
+            }
+          }
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Api-Key",
+              "value": "={{ $env.WAHA_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ session: $env.WAHA_SESSION || 'default', chatId: $json.chatId, text: $json.text }) }}"
+      },
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Every day 16:00": {
+      "main": [
+        [
+          {
+            "node": "Get today's quiz",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Test: send today's quiz now": {
+      "main": [
+        [
+          {
+            "node": "Get today's quiz",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get today's quiz": {
+      "main": [
+        [
+          {
+            "node": "One item per student",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One item per student": {
+      "main": [
+        [
+          {
+            "node": "WAHA: send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Karachi",
+    "saveManualExecutions": true
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}

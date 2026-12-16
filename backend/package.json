@@ -1,0 +1,33 @@
+{
+  "name": "ustad-ai-api",
+  "version": "1.0.0",
+  "description": "Ustad AI — Express API (auth, Arabic course, AI teacher, gamification, n8n / WhatsApp / Chatwoot hooks)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test": "node test/course.test.mjs && node test/api.test.mjs && node test/ai.test.mjs && node test/automation.test.mjs && node test/audio.test.mjs",
+    "mock-gemini": "node test/mock-gemini.mjs",
+    "build:demo": "node -e \"require('fs').writeFileSync('../frontend/js/demo/lessons.js','// Generated from backend/src/data for demo mode — regenerate with: npm run build:demo (in backend/)\\nexport default '+JSON.stringify({lessons:require('./src/data/lessons.js'),placement:require('./src/data/placement.js')})+';\\n')\"",
+    "build:audio": "node scripts/build-audio.mjs"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "cloudinary": "^2.11.0",
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.5",
+    "helmet": "^9.0.0",
+    "jsonwebtoken": "^9.0.3",
+    "mongodb": "^7.10.0",
+    "multer": "^2.5.0"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@breezystack/lamejs": "^1.2.7"
+  }
+}

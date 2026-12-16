@@ -1,0 +1,306 @@
+{
+  "id": "1UstadAIxxxxxxxx",
+  "name": "Ustad AI — App events (welcome, milestones, sign-up help)",
+  "nodes": [
+    {
+      "id": "300bcf4c-e806-4bd1-a0f8-656cee90bff7",
+      "name": "About",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        -320
+      ],
+      "parameters": {
+        "content": "## Ustad AI — app events\nThe app POSTs every event here (`N8N_WEBHOOK_URL` = this webhook's **production URL**).\n\n- `data.wa` present → send it on WhatsApp through WAHA (already written in the student's language).\n- `support.registration_help` → open a conversation in the Chatwoot **Sign-up help** API inbox.\n\nEnv: `USTAD_N8N_SECRET`, `WAHA_URL`, `WAHA_API_KEY`, `WAHA_SESSION`, `CHATWOOT_URL`, `CHATWOOT_INBOX_IDENTIFIER`.",
+        "width": 520,
+        "height": 240
+      }
+    },
+    {
+      "id": "5dee96f5-291d-4e20-89a0-63e5aae94f53",
+      "name": "App event",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "1ea7fb52-c724-4bce-8338-443610793db1",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ustad-events",
+        "options": {}
+      }
+    },
+    {
+      "id": "1949ed79-6f2d-48a0-8d38-dd087ea5f521",
+      "name": "Secret OK?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "611212d4-796c-45fc-8f05-85c086a998fd",
+              "leftValue": "={{ $json.headers['x-ustad-secret'] }}",
+              "rightValue": "={{ $env.USTAD_N8N_SECRET }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "bc9f011d-948c-4232-9403-d7d4ced7e659",
+      "name": "Has WhatsApp message?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        460,
+        -120
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "00b72f12-17dd-4953-986f-65240f3c0c1c",
+              "leftValue": "={{ $json.body.data.wa ? $json.body.data.wa.chatId : '' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "3dcbf55d-5d6f-42f6-8c84-7bd7d981f93c",
+      "name": "WAHA: send message",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        -120
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.WAHA_URL }}/api/sendText",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Api-Key",
+              "value": "={{ $env.WAHA_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ session: $env.WAHA_SESSION || 'default', chatId: $json.body.data.wa.chatId, text: $json.body.data.wa.text }) }}"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "7d9447e1-f926-4efb-83d2-aa9b15bfa82d",
+      "name": "Sign-up help?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        460,
+        120
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "b5b49714-e3ba-4ab5-8bb5-28aafc23caa4",
+              "leftValue": "={{ $json.body.event }}",
+              "rightValue": "support.registration_help",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "3d028b7b-117e-4b73-98b0-d2941c43b24b",
+      "name": "Chatwoot: create contact",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        120
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CHATWOOT_URL }}/public/api/v1/inboxes/{{ $env.CHATWOOT_INBOX_IDENTIFIER }}/contacts",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ identifier: 'signup-' + $json.body.data.ticket, name: $json.body.data.name, email: $json.body.data.email || undefined, phone_number: $json.body.data.phone ? '+' + $json.body.data.phone : undefined, custom_attributes: { ticket: $json.body.data.ticket, lang: $json.body.data.lang } }) }}"
+      }
+    },
+    {
+      "id": "3be95ac7-c4d0-4e3e-a05c-163d74e10b90",
+      "name": "Chatwoot: open conversation",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        120
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CHATWOOT_URL }}/public/api/v1/inboxes/{{ $env.CHATWOOT_INBOX_IDENTIFIER }}/contacts/{{ $json.source_id }}/conversations",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ custom_attributes: { topic: 'registration' } }) }}"
+      }
+    },
+    {
+      "id": "6f49910c-d5c2-4274-830b-56e01788b6a0",
+      "name": "Chatwoot: post the message",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        120
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CHATWOOT_URL }}/public/api/v1/inboxes/{{ $env.CHATWOOT_INBOX_IDENTIFIER }}/contacts/{{ $('Chatwoot: create contact').item.json.source_id }}/conversations/{{ $json.id }}/messages",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ content: '🆘 Sign-up help (' + $('App event').item.json.body.data.lang + ')\\n' + $('App event').item.json.body.data.message + '\\n\\nContact: ' + ($('App event').item.json.body.data.email || ('+' + $('App event').item.json.body.data.phone)) }) }}"
+      }
+    }
+  ],
+  "connections": {
+    "App event": {
+      "main": [
+        [
+          {
+            "node": "Secret OK?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Secret OK?": {
+      "main": [
+        [
+          {
+            "node": "Has WhatsApp message?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Sign-up help?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has WhatsApp message?": {
+      "main": [
+        [
+          {
+            "node": "WAHA: send message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign-up help?": {
+      "main": [
+        [
+          {
+            "node": "Chatwoot: create contact",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chatwoot: create contact": {
+      "main": [
+        [
+          {
+            "node": "Chatwoot: open conversation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chatwoot: open conversation": {
+      "main": [
+        [
+          {
+            "node": "Chatwoot: post the message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Karachi",
+    "saveManualExecutions": true
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}

@@ -1,0 +1,8 @@
+node_modules/
+.env
+dev-data.json
+.DS_Store
+*.log
+.env.api
+deploy/oracle/Caddyfile
+deploy/oracle/.chatwoot-prepared
