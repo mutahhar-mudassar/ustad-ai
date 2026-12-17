@@ -33,7 +33,7 @@ services:
       - key: GEMINI_MODEL
         value: gemini-flash-latest
       - key: GEMINI_TTS_MODEL
-        value: gemini-3.1-flash-tts-preview
+        value: gemini-3.8-flash-tts
       - key: GEMINI_VOICE_USTAD
         value: Charon
       - key: GEMINI_VOICE_USTADHA

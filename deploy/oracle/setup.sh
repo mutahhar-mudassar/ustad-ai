@@ -29,6 +29,19 @@ fi
 MEM_GB=$(awk '/MemTotal/ {printf "%d", $2/1024/1024}' /proc/meminfo)
 if (( MEM_GB < 4 )); then warn "Only ${MEM_GB} GB RAM. Chatwoot + n8n + WAHA want about 4 GB; the Always Free A1 shape allows up to 12 GB."; fi
 
+# ---- 0b. Swap when memory is under 8 GB (e.g. a 4 GB AWS t4g.medium), so Chatwoot, n8n and WhatsApp aren't killed
+MEM_MB="$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)"
+if (( MEM_MB < 7500 )) && ! swapon --show | grep -q '/swapfile'; then
+  say "Adding 4 GB of swap (this machine has ${MEM_MB} MB of memory)"
+  sudo fallocate -l 4G /swapfile 2>/dev/null || sudo dd if=/dev/zero of=/swapfile bs=1M count=4096 status=none
+  sudo chmod 600 /swapfile
+  sudo mkswap /swapfile >/dev/null
+  sudo swapon /swapfile
+  grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab >/dev/null
+  echo 'vm.swappiness=20' | sudo tee /etc/sysctl.d/99-ustad-swap.conf >/dev/null
+  sudo sysctl -q -p /etc/sysctl.d/99-ustad-swap.conf || true
+fi
+
 # ---- 1. Docker
 if ! command -v docker >/dev/null 2>&1; then
   say "Installing Docker"

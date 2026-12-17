@@ -1,0 +1,78 @@
+# Ustad AI — LIGHT helpers for ONE small free Oracle VM (VM.Standard.E2.1.Micro: AMD, 1 GB RAM, Always Free).
+#   n8n (automation) · WAHA (WhatsApp) · Caddy (free HTTPS)
+# Live chat is NOT here: it runs on Chatwoot's own free cloud (app.chatwoot.com). The app itself stays on
+# Vercel (frontend), Render (API) and MongoDB Atlas (database).
+#
+# Don't start this by hand the first time — run setup.sh (it adds swap, writes .env and the Caddyfile, then starts everything).
+# Afterwards:  sudo docker compose ps · sudo docker compose logs -f n8n · sudo docker compose pull && sudo docker compose up -d
+
+services:
+  caddy: # HTTPS for both hostnames, certificates renewed automatically
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes: [./Caddyfile:/etc/caddy/Caddyfile:ro, caddy_data:/data, caddy_config:/config]
+    mem_limit: 96m
+
+  n8n-import: # one-off: loads automation/n8n/*.json and publishes the four workflows, then exits
+    image: n8nio/n8n:latest
+    volumes: [n8n_data:/home/node/.n8n, ../../automation/n8n:/workflows:ro]
+    environment:
+      N8N_ENCRYPTION_KEY: "${N8N_ENCRYPTION_KEY:?run setup.sh first}"
+      NODE_OPTIONS: --max-old-space-size=384
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["n8n import:workflow --separate --input=/workflows && for id in 1UstadAIxxxxxxxx 2UstadAIxxxxxxxx 3UstadAIxxxxxxxx 4UstadAIxxxxxxxx; do n8n publish:workflow --id=$$id; done"]
+    restart: "no"
+
+  n8n:
+    image: n8nio/n8n:latest
+    restart: unless-stopped
+    volumes: [n8n_data:/home/node/.n8n]
+    mem_limit: 640m
+    environment:
+      NODE_OPTIONS: --max-old-space-size=448   # keeps n8n inside the small machine's memory
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY}
+      GENERIC_TIMEZONE: Asia/Karachi
+      TZ: Asia/Karachi
+      N8N_HOST: ${N8N_HOST}
+      N8N_PROTOCOL: https
+      WEBHOOK_URL: https://${N8N_HOST}/
+      N8N_PROXY_HOPS: "1"
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"   # the workflows read the settings below with $env
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+      EXECUTIONS_DATA_PRUNE: "true"
+      EXECUTIONS_DATA_MAX_AGE: "168"          # keep one week of run history (smaller disk and memory)
+      EXECUTIONS_DATA_SAVE_ON_SUCCESS: none   # only failed runs are kept in history
+      USTAD_N8N_SECRET: ${N8N_SECRET}
+      USTAD_API_URL: ${USTAD_API_URL:?set USTAD_API_URL in .env (your Render URL)}
+      USTAD_ADMIN_KEY: ${ADMIN_KEY}
+      USTAD_BOT_KEY: ${BOT_KEY}
+      WAHA_URL: http://waha:3000
+      WAHA_API_KEY: ${WAHA_API_KEY}
+      WAHA_SESSION: default
+      CHATWOOT_URL: ${CHATWOOT_URL:-https://app.chatwoot.com}
+      CHATWOOT_INBOX_IDENTIFIER: ${CHATWOOT_SIGNUP_INBOX_IDENTIFIER:-}   # empty = sign-up help goes by email only
+    depends_on:
+      n8n-import: { condition: service_completed_successfully }
+
+  waha: # WhatsApp HTTP API, GOWS engine (the lightest one). AMD/Intel image by default; setup.sh picks the ARM one on ARM.
+    image: ${WAHA_IMAGE:-devlikeapro/waha:gows}
+    restart: unless-stopped
+    volumes: [waha_sessions:/app/.sessions, waha_media:/app/.media]
+    mem_limit: 320m
+    environment:
+      WHATSAPP_DEFAULT_ENGINE: GOWS
+      WAHA_API_KEY: ${WAHA_API_KEY}
+      WAHA_API_KEY_PLAIN: ${WAHA_API_KEY}
+      WAHA_DASHBOARD_USERNAME: admin
+      WAHA_DASHBOARD_PASSWORD: ${WAHA_DASHBOARD_PASSWORD}
+      WHATSAPP_SWAGGER_USERNAME: admin
+      WHATSAPP_SWAGGER_PASSWORD: ${WAHA_DASHBOARD_PASSWORD}
+      WAHA_BASE_URL: http://waha:3000
+      WAHA_PUBLIC_URL: https://${WAHA_HOST}
+      WHATSAPP_HOOK_URL: http://n8n:5678/webhook/waha   # incoming WhatsApp messages → the bot workflow
+      WHATSAPP_HOOK_EVENTS: message
+      WHATSAPP_FILES_LIFETIME: "180"                    # delete received media after 3 minutes (small disk)
+
+volumes: { caddy_data: {}, caddy_config: {}, n8n_data: {}, waha_sessions: {}, waha_media: {} }

@@ -18,7 +18,7 @@ const config = {
   gemini: {
     apiKey: process.env.GEMINI_API_KEY || "",
     model: process.env.GEMINI_MODEL || "gemini-flash-latest",
-    ttsModel: process.env.GEMINI_TTS_MODEL || "gemini-3.1-flash-tts-preview",
+    ttsModel: process.env.GEMINI_TTS_MODEL || "gemini-3.8-flash-tts",
     ttsVoice: process.env.GEMINI_TTS_VOICE || "Charon",
     voices: { ustad: process.env.GEMINI_VOICE_USTAD || "Charon", ustadha: process.env.GEMINI_VOICE_USTADHA || "Kore" },
     baseUrl: process.env.GEMINI_BASE_URL || "https://generativelanguage.googleapis.com/v1beta",
