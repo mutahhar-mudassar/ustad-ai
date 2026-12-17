@@ -21,11 +21,9 @@ warn() { printf '\033[1;33m! %s\033[0m\n' "$*"; }
 secret() { openssl rand -hex "${1:-24}"; }
 
 # ---- 0. sanity checks
-if [[ "$(uname -s)" != "Linux" ]]; then echo "Run this on the Oracle VM (Linux)."; exit 1; fi
+if [[ "$(uname -s)" != "Linux" ]]; then echo "Run this on the server (Linux)."; exit 1; fi
 ARCH="$(uname -m)"
-if [[ "$ARCH" != "aarch64" && "$ARCH" != "arm64" ]]; then
-  warn "This VM is $ARCH, not ARM. The WAHA image in docker-compose.yml is the ARM build — set WAHA_IMAGE=devlikeapro/waha:gows in .env."
-fi
+# ARM (Oracle A1, AWS t4g) or Intel/AMD (AWS m7i-flex, t3 …): the WhatsApp image is picked to match below.
 MEM_GB=$(awk '/MemTotal/ {printf "%d", $2/1024/1024}' /proc/meminfo)
 if (( MEM_GB < 4 )); then warn "Only ${MEM_GB} GB RAM. Chatwoot + n8n + WAHA want about 4 GB; the Always Free A1 shape allows up to 12 GB."; fi
 
@@ -87,6 +85,10 @@ put WAHA_HOST "waha.$BASE_DOMAIN"
 put CHAT_HOST "chat.$BASE_DOMAIN"
 put USTAD_API_URL "$USTAD_API_URL"
 put ACME_EMAIL "$(keep_or ACME_EMAIL "")"
+case "$ARCH" in
+  aarch64|arm64) put WAHA_IMAGE "$(keep_or WAHA_IMAGE devlikeapro/waha:gows-arm)" ;;
+  *)             put WAHA_IMAGE "$(keep_or WAHA_IMAGE devlikeapro/waha:gows)" ;;
+esac
 for k in ADMIN_KEY BOT_KEY N8N_SECRET WAHA_API_KEY POSTGRES_PASSWORD REDIS_PASSWORD N8N_ENCRYPTION_KEY; do put "$k" "$(keep_or "$k" "$(secret 24)")"; done
 put WAHA_DASHBOARD_PASSWORD "$(keep_or WAHA_DASHBOARD_PASSWORD "$(secret 12)")"
 put SECRET_KEY_BASE "$(keep_or SECRET_KEY_BASE "$(secret 64)")"
